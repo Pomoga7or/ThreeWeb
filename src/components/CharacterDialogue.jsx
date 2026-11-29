@@ -3,11 +3,35 @@ import { ABOUT_DIALOGUE } from '../data/aboutDialogue';
 import { useGameStore } from '../store/useGameStore';
 import { soundEngine } from '../utils/soundEngine';
 
+function useIsMobile(breakpoint = 768) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < breakpoint : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
+    const update = () => setIsMobile(mq.matches);
+    update();
+
+    if (mq.addEventListener) {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, [breakpoint]);
+
+  return isMobile;
+}
+
 export function CharacterDialogue({
   isOpen,
   onClose,
   onSelectLocation,
 }) {
+  const isMobile = useIsMobile(768);
+
   const lang = useGameStore((state) => state.settings.language) || 'ru';
   const setCharacterAnimation = useGameStore((state) => state.setCharacterAnimation);
   const seenDialogueNodes = useGameStore((state) => state.seenDialogueNodes);
@@ -89,7 +113,6 @@ export function CharacterDialogue({
     return () => clearInterval(interval);
   }, [isOpen, activeText]);
 
-  // Синхронизация состояния диалога и печати с звуковым движком (бормотание + фон)
   useEffect(() => {
     const typingActive = Boolean(isOpen && !isTypingDone && activeText.length > 0);
     soundEngine.syncState({
@@ -168,65 +191,104 @@ export function CharacterDialogue({
     }
   };
 
+  // На десктопе — аккуратно сдвинутое от правого края по центру по вертикали,
+  // на телефоне — внизу по центру.
+  const positionStyle = isMobile
+    ? {
+        top: 'auto',
+        bottom: 'clamp(64px, 10dvh, 92px)',
+        left: '50%',
+        right: 'auto',
+        transform: 'translateX(-50%)',
+        width: 'min(520px, calc(100vw - 20px))',
+        maxHeight: 'min(56dvh, calc(100dvh - 136px))',
+      }
+    : {
+        top: '50%',
+        bottom: 'auto',
+        left: 'auto',
+        right: 'clamp(36px, 5vw, 88px)',
+        transform: 'translateY(-50%)',
+        width: 'min(540px, 46vw)',
+        maxHeight: 'min(74dvh, calc(100dvh - 130px))',
+      };
+
   return (
     <aside
       className="character-dialogue"
       aria-label="Character Dialogue"
       style={{
         position: 'fixed',
-        top: '50%',
-        right: '28px',
-        transform: 'translateY(-50%)',
-        width: 'min(600px, 54vw)',
-        maxHeight: '76vh',
+        ...positionStyle,
         overflowY: 'auto',
         zIndex: 2300,
-        background:
-          'linear-gradient(180deg, rgba(22, 22, 26, 0.96) 0%, rgba(10, 10, 12, 0.98) 100%)',
-        color: 'var(--retro-text, #f5f5f5)',
-        border: '2px solid var(--retro-border, #f5f5f5)',
-        borderLeft: '8px solid var(--retro-accent, #d91c1c)',
-        padding: '18px 22px',
-        boxShadow: '10px 10px 0px rgba(0, 0, 0, 0.85)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px',
+        background: 'var(--retro-card-bg)',
+        color: 'var(--retro-text)',
+        borderTop: '2px solid var(--retro-bevel-light)',
+        borderLeft: '2px solid var(--retro-bevel-light)',
+        borderRight: '2px solid var(--retro-bevel-dark)',
+        borderBottom: '2px solid var(--retro-bevel-dark)',
+        boxShadow: '2px 2px 0px var(--retro-bg), 8px 8px 0px rgba(0, 0, 0, 0.88)',
+        padding: '3px',
+        fontFamily: 'var(--retro-font)',
         pointerEvents: 'auto',
       }}
     >
+      {/* Строка заголовка окна */}
       <div
         style={{
+          background: 'linear-gradient(90deg, var(--retro-title-start) 0%, var(--retro-title-end) 100%)',
+          color: 'var(--retro-text)',
+          padding: isMobile ? '4px 7px' : '5px 8px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          borderBottom: '2px solid rgba(255, 255, 255, 0.16)',
-          paddingBottom: '10px',
-          gap: '10px',
+          borderBottom: '1px solid var(--retro-bevel-dark)',
+          gap: '8px',
         }}
       >
-        <span
-          style={{
-            fontSize: '0.8rem',
-            letterSpacing: '2.5px',
-            color: '#99fd47',
-            fontWeight: 'bold',
-          }}
-        >
-          [{String(currentNode.id).toUpperCase()}]
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+          <span
+            style={{
+              width: '8px',
+              height: '8px',
+              background: 'var(--retro-indicator-on)',
+              border: '1px solid var(--retro-bg)',
+              display: 'inline-block',
+              flexShrink: 0,
+            }}
+          />
+          <span
+            style={{
+              fontSize: isMobile ? '0.64rem' : 'clamp(0.68rem, 1.1vw, 0.76rem)',
+              letterSpacing: isMobile ? '1px' : '1.6px',
+              color: 'var(--retro-indicator-on)',
+              fontWeight: 'bold',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            [{String(currentNode.id).toUpperCase()}]
+          </span>
+        </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
           <button
             type="button"
             onClick={handleStepBack}
             style={{
-              background: 'rgba(255, 255, 255, 0.05)',
-              color: 'var(--retro-text, #f5f5f5)',
-              border: '1px solid var(--retro-border, #888)',
-              padding: '4px 10px',
-              fontSize: '0.75rem',
-              letterSpacing: '1.5px',
+              background: 'var(--retro-surface-raised)',
+              color: 'var(--retro-text)',
+              borderTop: '2px solid var(--retro-bevel-light)',
+              borderLeft: '2px solid var(--retro-bevel-light)',
+              borderRight: '2px solid var(--retro-bevel-dark)',
+              borderBottom: '2px solid var(--retro-bevel-dark)',
+              padding: isMobile ? '3px 8px' : '4px 10px',
+              fontSize: isMobile ? '0.62rem' : 'clamp(0.66rem, 1vw, 0.72rem)',
+              letterSpacing: '1px',
               cursor: 'pointer',
+              whiteSpace: 'nowrap',
             }}
           >
             {lang === 'en' ? 'BACK' : 'НАЗАД'}
@@ -236,13 +298,17 @@ export function CharacterDialogue({
             type="button"
             onClick={handleCloseClick}
             style={{
-              background: 'var(--retro-accent, #b81414)',
-              color: '#fff',
-              border: '1px solid var(--retro-border, #f5f5f5)',
-              padding: '4px 10px',
-              fontSize: '0.75rem',
-              letterSpacing: '1.5px',
+              background: 'var(--retro-title-start)',
+              color: 'var(--retro-text)',
+              borderTop: '2px solid var(--retro-accent-bright)',
+              borderLeft: '2px solid var(--retro-accent-bright)',
+              borderRight: '2px solid var(--retro-bevel-dark)',
+              borderBottom: '2px solid var(--retro-bevel-dark)',
+              padding: isMobile ? '3px 8px' : '4px 10px',
+              fontSize: isMobile ? '0.62rem' : 'clamp(0.66rem, 1vw, 0.72rem)',
+              letterSpacing: '1px',
               cursor: 'pointer',
+              whiteSpace: 'nowrap',
             }}
           >
             {lang === 'en' ? 'CLOSE' : 'ЗАКРЫТЬ'}
@@ -250,112 +316,131 @@ export function CharacterDialogue({
         </div>
       </div>
 
-      <div
-        onClick={handleTextClick}
-        title={!isTypingDone ? (lang === 'en' ? 'Click to skip' : 'Кликни, чтобы дописать') : undefined}
-        style={{
-          cursor: !isTypingDone ? 'pointer' : 'default',
-          padding: '10px 12px',
-          background: 'rgba(0, 0, 0, 0.45)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          minHeight: '96px',
-        }}
-      >
-        <p
-          style={{
-            margin: 0,
-            fontSize: '1.25rem',
-            lineHeight: 1.45,
-            letterSpacing: '0.5px',
-          }}
-        >
-          {visibleText}
-          <span
-            style={{
-              display: 'inline-block',
-              marginLeft: '4px',
-              color: '#99fd47',
-              opacity: isTypingDone ? 0.85 : 1,
-            }}
-          >
-            {isTypingDone ? '▼' : '▌'}
-          </span>
-        </p>
-      </div>
-
+      {/* Тело диалога */}
       <div
         style={{
+          padding: isMobile ? '9px' : 'clamp(12px, 1.5vw, 16px)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '8px',
+          gap: isMobile ? '8px' : '12px',
         }}
       >
-        {(currentNode.choices || []).map((choice, idx) => {
-          const choiceLabel = choice.label?.[lang] || choice.label?.ru || '';
-          const isHovered = hoveredChoiceId === choice.id;
-          const isLocationJump = Boolean(choice.actionLocation);
-          const isSeenBranch =
-            Boolean(choice.nextId) && seenDialogueNodes.includes(choice.nextId);
-
-          return (
-            <button
-              key={choice.id}
-              type="button"
-              onMouseEnter={() => setHoveredChoiceId(choice.id)}
-              onMouseLeave={() => setHoveredChoiceId(null)}
-              onClick={() => handleChoiceClick(choice)}
+        <div
+          onClick={handleTextClick}
+          title={!isTypingDone ? (lang === 'en' ? 'Click to skip' : 'Кликни, чтобы дописать') : undefined}
+          style={{
+            cursor: !isTypingDone ? 'pointer' : 'default',
+            padding: isMobile ? '8px 10px' : '12px 14px',
+            background: 'var(--retro-surface-sunken)',
+            borderTop: '2px solid var(--retro-bevel-dark)',
+            borderLeft: '2px solid var(--retro-bevel-dark)',
+            borderRight: '2px solid var(--retro-bevel-light)',
+            borderBottom: '2px solid var(--retro-bevel-light)',
+            minHeight: isMobile ? '64px' : '84px',
+          }}
+        >
+          <p
+            style={{
+              margin: 0,
+              fontSize: isMobile ? '0.8rem' : 'clamp(0.9rem, 1.35vw, 1.12rem)',
+              lineHeight: isMobile ? 1.38 : 1.45,
+              letterSpacing: '0.4px',
+              color: 'var(--retro-text)',
+              wordBreak: 'break-word',
+            }}
+          >
+            {visibleText}
+            <span
               style={{
-                textAlign: 'left',
-                background: isHovered
-                  ? isLocationJump
-                    ? 'var(--retro-accent, #d91c1c)'
-                    : 'rgba(153, 253, 71, 0.14)'
-                  : isLocationJump
-                    ? 'rgba(184, 20, 20, 0.35)'
-                    : 'rgba(255, 255, 255, 0.04)',
-                color: isSeenBranch && !isHovered ? '#b5b5bd' : 'var(--retro-text, #f5f5f5)',
-                border: isHovered
-                  ? '1px solid #99fd47'
-                  : '1px solid rgba(255, 255, 255, 0.28)',
-                borderLeft: isLocationJump
-                  ? '5px solid var(--retro-accent, #ff3b3b)'
-                  : isHovered
-                    ? '5px solid #99fd47'
-                    : isSeenBranch
-                      ? '5px solid rgba(153, 253, 71, 0.45)'
-                      : '5px solid transparent',
-                padding: '10px 14px',
-                fontSize: '0.92rem',
-                lineHeight: 1.35,
-                letterSpacing: '0.6px',
-                cursor: 'pointer',
-                transform: isHovered ? 'translateX(4px)' : 'translateX(0)',
-                transition: 'transform 0.08s ease, background 0.12s ease, border-color 0.12s ease',
+                display: 'inline-block',
+                marginLeft: '4px',
+                color: 'var(--retro-indicator-on)',
+                opacity: isTypingDone ? 0.85 : 1,
               }}
             >
-              <span
+              {isTypingDone ? '▼' : '▌'}
+            </span>
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isMobile ? '6px' : '8px',
+          }}
+        >
+          {(currentNode.choices || []).map((choice, idx) => {
+            const choiceLabel = choice.label?.[lang] || choice.label?.ru || '';
+            const isHovered = hoveredChoiceId === choice.id;
+            const isLocationJump = Boolean(choice.actionLocation);
+            const isSeenBranch =
+              Boolean(choice.nextId) && seenDialogueNodes.includes(choice.nextId);
+
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                onMouseEnter={() => setHoveredChoiceId(choice.id)}
+                onMouseLeave={() => setHoveredChoiceId(null)}
+                onClick={() => handleChoiceClick(choice)}
                 style={{
-                  color: isLocationJump ? '#ff6b6b' : '#99fd47',
-                  marginRight: '8px',
+                  textAlign: 'left',
+                  background: isHovered
+                    ? isLocationJump
+                      ? 'var(--retro-accent)'
+                      : 'var(--retro-surface-raised)'
+                    : isLocationJump
+                      ? 'var(--retro-title-start)'
+                      : 'var(--retro-surface-sunken)',
+                  color: isSeenBranch && !isHovered ? 'var(--retro-text-muted)' : 'var(--retro-text)',
+                  borderTop: isHovered
+                    ? '2px solid var(--retro-indicator-on)'
+                    : '2px solid var(--retro-bevel-light)',
+                  borderLeft: isLocationJump
+                    ? '5px solid var(--retro-accent-bright)'
+                    : isHovered
+                      ? '5px solid var(--retro-indicator-on)'
+                      : isSeenBranch
+                        ? '5px solid var(--retro-border)'
+                        : '5px solid var(--retro-bevel-light)',
+                  borderRight: '2px solid var(--retro-bevel-dark)',
+                  borderBottom: '2px solid var(--retro-bevel-dark)',
+                  padding: isMobile ? '7px 10px' : '9px 13px',
+                  fontSize: isMobile ? '0.7rem' : 'clamp(0.76rem, 1.05vw, 0.86rem)',
+                  lineHeight: 1.32,
+                  letterSpacing: '0.4px',
+                  cursor: 'pointer',
+                  transform: isHovered && !isMobile ? 'translateX(4px)' : 'translateX(0)',
+                  transition: 'transform 0.08s ease, background 0.12s ease, border-color 0.12s ease',
+                  wordBreak: 'break-word',
                 }}
               >
-                {isHovered ? '▶' : `${idx + 1}.`}
-              </span>
-              {choiceLabel}
-              {isSeenBranch && (
                 <span
                   style={{
-                    marginLeft: '8px',
-                    fontSize: '0.72rem',
-                    opacity: 0.7,
+                    color: isLocationJump ? 'var(--retro-indicator-off)' : 'var(--retro-indicator-on)',
+                    marginRight: '6px',
                   }}
                 >
-                  [{lang === 'en' ? 'READ' : 'ЧИТАНО'}]
+                  {isHovered ? '▶' : `${idx + 1}.`}
                 </span>
-              )}
-            </button>
-          );
-        })}
+                {choiceLabel}
+                {isSeenBranch && (
+                  <span
+                    style={{
+                      marginLeft: '6px',
+                      fontSize: isMobile ? '0.6rem' : '0.68rem',
+                      color: 'var(--retro-text-muted)',
+                      opacity: 0.75,
+                    }}
+                  >
+                    [{lang === 'en' ? 'READ' : 'ЧИТАНО'}]
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </aside>
   );

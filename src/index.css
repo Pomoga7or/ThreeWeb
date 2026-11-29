@@ -5,7 +5,8 @@ html, body {
   height: 100%;
   overflow: hidden;
   background-color: #111;
-    font-family: 'Pershotravneva55', sans-serif;
+    /* font-family: 'Pershotravneva55', sans-serif; */
+  font-family: 'Unbounded', sans-serif !important;
   margin: 0;
   padding: 0;
 }
@@ -19,19 +20,33 @@ html, body {
   --retro-border: #222222;
   --retro-text: #ffffff;
   --retro-text-muted: #cccccc;
+
+  /* Новые переменные для тёмного Win98-стиля */
+  --retro-surface-raised: #16161b;
+  --retro-surface-sunken: #08080a;
+  --retro-bevel-light: #2e2e36;
+  --retro-bevel-dark: #050507;
+  --retro-title-start: #3b0404;
+  --retro-title-end: var(--retro-accent);
+  --retro-accent-bright: #a80808;
+  --retro-indicator-on: #99fd47;
+  --retro-indicator-off: #ff4d4d;
+  --retro-font: 'Unbounded', sans-serif;
 }
-@font-face {
-  font-family: 'Pershotravneva55';
-  src: url('/fonts/pershotravneva55-regular.ttf') format('truetype');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
+/* @font-face { */
+  /* font-family: 'Pershotravneva55'; */
+  /* src: url('/fonts/pershotravneva55-regular.ttf') format('truetype'); */
+  /* font-weight: normal; */
+  /* font-style: normal; */
+  /* font-display: swap; */
+/* } */
 
 *,
 *::before,
 *::after {
-  font-family: 'Pershotravneva55', sans-serif !important;
+  /* font-family: 'Pershotravneva55', sans-serif !important; */
+  font-family: 'Unbounded', sans-serif !important;
+
 }
 .character-dialogue,
 .character-dialogue * {

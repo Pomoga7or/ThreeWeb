@@ -286,7 +286,7 @@ export function App() {
           </button>
         )}
       </div>
-      <MiniPlayer/>
+      <MiniPlayer isDialogueOpen={isPlaying && activeInteractable === 'about'} />
       {settings.crtEnabled && <div className="crt-overlay" />}
       <CharacterDialogue
         isOpen={isPlaying && activeInteractable === 'about'}
