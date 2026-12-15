@@ -81,8 +81,8 @@ export const INTERACTABLES = [
     position: [-0.5, -0.3, 8.0],
     rotation: [0, -3.1, 0],
     scale: [0.8, 0.8, 0.8],
-    cameraPos: [-0.634, 1.38, 6.565],
-    cameraLookAt: [-0.629, 1.359, 6.863],
+    cameraPos: [-0.6, 1.3, 7.2],
+    cameraLookAt: [-0.59, 1.25, 7.5],
     characterAnim: 'Sitting',
     description: {
       ru: 'Запуск мини-игры.',
