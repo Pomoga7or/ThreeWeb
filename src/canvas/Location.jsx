@@ -16,9 +16,8 @@ export function Location(props) {
     const graphicsQuality = useGameStore((state) => state.settings.graphicsQuality);
 
     // Подключаем MeshoptDecoder через callback-функцию загрузчика
-    const { scene } = useGLTF(MODEL_PATH, undefined, (loader) => {
+    const { scene } = useGLTF(MODEL_PATH, true, true, (loader) => {
         loader.setMeshoptDecoder(MeshoptDecoder);
-
         const ktx2Loader = new KTX2Loader();
         ktx2Loader.setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
         ktx2Loader.detectSupport(gl);

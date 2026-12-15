@@ -98,6 +98,83 @@ export function App() {
   }, [isPlaying, settings.masterVolume, settings.musicMuted, activeInteractable]);
 
   const canvasDpr = settings.graphicsQuality === 'low' ? [0.75, 0.75] : [1, 1];
+useEffect(() => {
+  if (!isPlaying || activeInteractable !== 'minigame') return;
+
+  const keyMap = {
+    ArrowUp: 'up',
+    w: 'up',
+    W: 'up',
+    ArrowDown: 'down',
+    s: 'down',
+    S: 'down',
+    ArrowLeft: 'left',
+    a: 'left',
+    A: 'left',
+    ArrowRight: 'right',
+    d: 'right',
+    D: 'right',
+  };
+
+  const pressedKeys = new Set();
+
+  const handleKeyDown = (e) => {
+    const direction = keyMap[e.key];
+
+    if (direction) {
+      e.preventDefault();
+
+      if (!pressedKeys.has(e.key)) {
+        pressedKeys.add(e.key);
+        window.dispatchEvent(new CustomEvent('arcade:direction', {
+          detail: { direction, pressed: true },
+        }));
+      }
+
+      return;
+    }
+
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+      e.preventDefault();
+      window.dispatchEvent(new Event('arcade:fire'));
+    }
+  };
+
+  const handleKeyUp = (e) => {
+    const direction = keyMap[e.key];
+    if (!direction) return;
+
+    e.preventDefault();
+    pressedKeys.delete(e.key);
+
+    window.dispatchEvent(new CustomEvent('arcade:direction', {
+      detail: { direction, pressed: false },
+    }));
+  };
+
+  const releaseAllKeys = () => {
+    pressedKeys.forEach((key) => {
+      const direction = keyMap[key];
+
+      window.dispatchEvent(new CustomEvent('arcade:direction', {
+        detail: { direction, pressed: false },
+      }));
+    });
+
+    pressedKeys.clear();
+  };
+
+  window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('keyup', handleKeyUp);
+  window.addEventListener('blur', releaseAllKeys);
+
+  return () => {
+    releaseAllKeys();
+    window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('keyup', handleKeyUp);
+    window.removeEventListener('blur', releaseAllKeys);
+  };
+}, [isPlaying, activeInteractable]);
 
   return (
     <div style={{ width: '100vw', height: '100vh', overflow: 'hidden', margin: 0, padding: 0, background: '#000' }}>
@@ -298,6 +375,131 @@ export function App() {
           }
         }}
       />
+     
+{isPlaying && activeInteractable === 'minigame' && (
+  <>
+    <style>{`
+      .arcade-touch-controls {
+        display: none;
+      }
+      .arcade-desktop-hint {
+        display: block;
+      }
+      @media (hover: none) and (pointer: coarse) {
+        .arcade-touch-controls {
+          display: flex;
+        }
+        .arcade-desktop-hint {
+          display: none;
+        }
+      }
+    `}</style>
+
+    {/* Сенсорное управление */}
+    <div
+      className="arcade-touch-controls"
+      aria-label="Arcade Controls"
+      style={{
+        position: 'fixed',
+        bottom: 'clamp(64px, 10dvh, 96px)',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 2550,
+        alignItems: 'center',
+        gap: '16px',
+        padding: '10px 14px',
+        background: 'var(--retro-card-bg)',
+        borderTop: '2px solid var(--retro-bevel-light)',
+        borderLeft: '2px solid var(--retro-bevel-light)',
+        borderRight: '2px solid var(--retro-bevel-dark)',
+        borderBottom: '2px solid var(--retro-bevel-dark)',
+        boxShadow: '4px 4px 0px #000',
+        pointerEvents: 'auto',
+      }}
+    >
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: '42px 42px 42px',
+        gridTemplateRows: '42px 42px 42px',
+        gap: '3px',
+      }}>
+        {[
+          { label: '▲', event: 'up', row: 1, col: 2 },
+          { label: '◀', event: 'left', row: 2, col: 1 },
+          { label: '▼', event: 'down', row: 2, col: 2 },
+          { label: '▶', event: 'right', row: 2, col: 3 },
+        ].map(({ label, event, row, col }) => (
+          <button
+            key={event}
+            type="button"
+            onClick={() => window.dispatchEvent(new Event(`arcade:${event}`))}
+            style={{
+              gridRow: row,
+              gridColumn: col,
+              background: 'var(--retro-surface-raised)',
+              color: 'var(--retro-text)',
+              borderTop: '2px solid var(--retro-bevel-light)',
+              borderLeft: '2px solid var(--retro-bevel-light)',
+              borderRight: '2px solid var(--retro-bevel-dark)',
+              borderBottom: '2px solid var(--retro-bevel-dark)',
+              fontSize: '18px',
+              cursor: 'pointer',
+              touchAction: 'none',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event('arcade:fire'))}
+        style={{
+          background: 'var(--retro-title-start)',
+          color: 'var(--retro-indicator-on)',
+          borderTop: '2px solid var(--retro-accent-bright)',
+          borderLeft: '2px solid var(--retro-accent-bright)',
+          borderRight: '2px solid var(--retro-bevel-dark)',
+          borderBottom: '2px solid var(--retro-bevel-dark)',
+          padding: '16px 20px',
+          fontSize: '0.82rem',
+          fontWeight: 'bold',
+          letterSpacing: '1px',
+          cursor: 'pointer',
+          touchAction: 'none',
+        }}
+      >
+        FIRE / OK
+      </button>
+    </div>
+
+    {/* Подсказка для десктопа */}
+    <div
+      className="arcade-desktop-hint"
+      style={{
+        position: 'fixed',
+        bottom: 'clamp(64px, 10dvh, 96px)',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 2550,
+        padding: '10px 18px',
+        background: 'var(--retro-card-bg)',
+        border: '2px solid var(--retro-bevel-dark)',
+        boxShadow: '4px 4px 0 #000',
+        color: 'var(--retro-text)',
+        fontSize: '12px',
+        fontFamily: 'monospace',
+        whiteSpace: 'nowrap',
+        textAlign: 'center',
+        pointerEvents: 'none',
+      }}
+    >
+      ARROWS / WASD — MOVE &nbsp; | &nbsp; SPACE / ENTER — FIRE
+    </div>
+  </>
+)}
+
       <Canvas
         style={{ width: '100vw', height: '100vh', background: '#111' }}
         dpr={canvasDpr}
