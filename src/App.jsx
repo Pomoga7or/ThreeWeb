@@ -11,6 +11,29 @@ import { CharacterDialogue } from './components/CharacterDialogue';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PLAYER_ENABLED } from './data/soundConfig';
 import { soundEngine } from './utils/soundEngine';
+import './App.css';
+
+const ARCADE_KEY_MAP = {
+  ArrowUp: 'up',
+  w: 'up',
+  W: 'up',
+  ArrowDown: 'down',
+  s: 'down',
+  S: 'down',
+  ArrowLeft: 'left',
+  a: 'left',
+  A: 'left',
+  ArrowRight: 'right',
+  d: 'right',
+  D: 'right',
+};
+
+const DPAD_BUTTONS = [
+  { label: '▲', event: 'up', modifier: 'arcade-dpad-btn--up' },
+  { label: '◀', event: 'left', modifier: 'arcade-dpad-btn--left' },
+  { label: '▼', event: 'down', modifier: 'arcade-dpad-btn--down' },
+  { label: '▶', event: 'right', modifier: 'arcade-dpad-btn--right' },
+];
 
 export function App() {
   const isPlaying = useGameStore((state) => state.isPlaying);
@@ -23,6 +46,8 @@ export function App() {
 
   const debugOrbit = useGameStore((state) => state.debugOrbit);
   const setDebugOrbit = useGameStore((state) => state.setDebugOrbit);
+
+  const isSceneLoaded = useGameStore((state) => state.isSceneLoaded);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -98,120 +123,93 @@ export function App() {
   }, [isPlaying, settings.masterVolume, settings.musicMuted, activeInteractable]);
 
   const canvasDpr = settings.graphicsQuality === 'low' ? [0.75, 0.75] : [1, 1];
-useEffect(() => {
-  if (!isPlaying || activeInteractable !== 'minigame') return;
 
-  const keyMap = {
-    ArrowUp: 'up',
-    w: 'up',
-    W: 'up',
-    ArrowDown: 'down',
-    s: 'down',
-    S: 'down',
-    ArrowLeft: 'left',
-    a: 'left',
-    A: 'left',
-    ArrowRight: 'right',
-    d: 'right',
-    D: 'right',
-  };
+  useEffect(() => {
+    if (!isPlaying || activeInteractable !== 'minigame') return;
 
-  const pressedKeys = new Set();
+    const pressedKeys = new Set();
 
-  const handleKeyDown = (e) => {
-    const direction = keyMap[e.key];
+    const handleKeyDown = (e) => {
+      const direction = ARCADE_KEY_MAP[e.key];
 
-    if (direction) {
-      e.preventDefault();
+      if (direction) {
+        e.preventDefault();
 
-      if (!pressedKeys.has(e.key)) {
-        pressedKeys.add(e.key);
-        window.dispatchEvent(new CustomEvent('arcade:direction', {
-          detail: { direction, pressed: true },
-        }));
+        if (!pressedKeys.has(e.key)) {
+          pressedKeys.add(e.key);
+          window.dispatchEvent(
+            new CustomEvent('arcade:direction', {
+              detail: { direction, pressed: true },
+            })
+          );
+        }
+
+        return;
       }
 
-      return;
-    }
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        window.dispatchEvent(new Event('arcade:fire'));
+      }
+    };
 
-    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+    const handleKeyUp = (e) => {
+      const direction = ARCADE_KEY_MAP[e.key];
+      if (!direction) return;
+
       e.preventDefault();
-      window.dispatchEvent(new Event('arcade:fire'));
-    }
-  };
+      pressedKeys.delete(e.key);
 
-  const handleKeyUp = (e) => {
-    const direction = keyMap[e.key];
-    if (!direction) return;
+      window.dispatchEvent(
+        new CustomEvent('arcade:direction', {
+          detail: { direction, pressed: false },
+        })
+      );
+    };
 
-    e.preventDefault();
-    pressedKeys.delete(e.key);
+    const releaseAllKeys = () => {
+      pressedKeys.forEach((key) => {
+        const direction = ARCADE_KEY_MAP[key];
 
-    window.dispatchEvent(new CustomEvent('arcade:direction', {
-      detail: { direction, pressed: false },
-    }));
-  };
+        window.dispatchEvent(
+          new CustomEvent('arcade:direction', {
+            detail: { direction, pressed: false },
+          })
+        );
+      });
 
-  const releaseAllKeys = () => {
-    pressedKeys.forEach((key) => {
-      const direction = keyMap[key];
+      pressedKeys.clear();
+    };
 
-      window.dispatchEvent(new CustomEvent('arcade:direction', {
-        detail: { direction, pressed: false },
-      }));
-    });
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', releaseAllKeys);
 
-    pressedKeys.clear();
-  };
+    return () => {
+      releaseAllKeys();
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', releaseAllKeys);
+    };
+  }, [isPlaying, activeInteractable]);
 
-  window.addEventListener('keydown', handleKeyDown);
-  window.addEventListener('keyup', handleKeyUp);
-  window.addEventListener('blur', releaseAllKeys);
-
-  return () => {
-    releaseAllKeys();
-    window.removeEventListener('keydown', handleKeyDown);
-    window.removeEventListener('keyup', handleKeyUp);
-    window.removeEventListener('blur', releaseAllKeys);
-  };
-}, [isPlaying, activeInteractable]);
+  const showPlayer = PLAYER_ENABLED && isSceneLoaded;
+  const isMinigameActive = isPlaying && activeInteractable === 'minigame';
 
   return (
-    <div style={{ width: '100vw', height: '100vh', overflow: 'hidden', margin: 0, padding: 0, background: '#000' }}>
+    <div className="app-shell">
       <RetroLoader />
 
-      {/* Постоянная верхняя левая панель: кнопка настроек всегда доступна */}
-      <div
-        style={{
-          position: 'fixed',
-          top: '18px',
-          left: '20px',
-          zIndex: 2500,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          pointerEvents: 'auto',
-        }}
-      >
+      <div className="app-top-left-bar">
         <button
           onClick={handleSettings}
-          style={{
-            background: isSettingsOpen ? 'var(--retro-accent)' : 'var(--retro-card-bg)',
-            color: 'var(--retro-text)',
-            border: '2px solid var(--retro-border)',
-            borderLeft: '6px solid var(--retro-accent)',
-            padding: '8px 14px',
-            fontSize: '0.85rem',
-            letterSpacing: '1.5px',
-            cursor: 'pointer',
-            boxShadow: '4px 4px 0px #000',
-          }}
+          className={`app-btn ${isSettingsOpen ? 'app-btn--active' : ''}`}
         >
           {t.settings}
         </button>
 
         {isPlaying && (
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div className="app-anim-controls">
             <button onClick={() => setCharacterAnimation('idle')}>Idle</button>
             <button onClick={() => setCharacterAnimation('Sitting')}>Sitting</button>
             <button onClick={() => setCharacterAnimation('SittingDisapproval')}>Disapproval</button>
@@ -225,6 +223,10 @@ useEffect(() => {
           onSettings={handleSettings}
           onExit={handleExit}
         />
+      )}
+
+      {showPlayer && (
+        <MiniPlayer isDialogueOpen={isPlaying && activeInteractable === 'about'} />
       )}
 
       <SettingsModal
@@ -243,33 +245,12 @@ useEffect(() => {
       />
 
       {isPlaying && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '18px',
-            left: '20px',
-            zIndex: 2400,
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-            pointerEvents: 'auto',
-          }}
-        >
+        <div className="app-bottom-nav">
           {activeInteractable && (
             <button
               type="button"
               onClick={handleBackToAbout}
-              style={{
-                background: 'var(--retro-card-bg)',
-                color: 'var(--retro-text)',
-                border: '2px solid var(--retro-border)',
-                borderLeft: '6px solid var(--retro-accent)',
-                padding: '8px 12px',
-                fontSize: '0.85rem',
-                letterSpacing: '1.5px',
-                cursor: 'pointer',
-                boxShadow: '4px 4px 0px #000',
-              }}
+              className="app-btn app-btn--compact"
             >
               {lang === 'en' ? 'BACK' : 'НАЗАД'}
             </button>
@@ -277,16 +258,7 @@ useEffect(() => {
 
           <button
             onClick={handleResetOverview}
-            style={{
-              background: !activeInteractable ? 'var(--retro-accent)' : 'var(--retro-card-bg)',
-              color: 'var(--retro-text)',
-              border: '2px solid var(--retro-border)',
-              padding: '8px 12px',
-              fontSize: '0.85rem',
-              letterSpacing: '1.5px',
-              cursor: 'pointer',
-              boxShadow: '4px 4px 0px #000',
-            }}
+            className={`app-btn app-btn--overview ${!activeInteractable ? 'app-btn--active' : ''}`}
           >
             {t.overview}
           </button>
@@ -298,17 +270,7 @@ useEffect(() => {
               <button
                 key={item.id}
                 onClick={() => handleSelectInteractable(item)}
-                style={{
-                  background: isSelected ? 'var(--retro-accent)' : 'var(--retro-card-bg)',
-                  color: 'var(--retro-text)',
-                  border: '2px solid var(--retro-border)',
-                  borderLeft: isSelected ? '8px solid var(--retro-text)' : '6px solid var(--retro-accent)',
-                  padding: '8px 14px',
-                  fontSize: '0.85rem',
-                  letterSpacing: '1.5px',
-                  cursor: 'pointer',
-                  boxShadow: '4px 4px 0px #000',
-                }}
+                className={`app-btn ${isSelected ? 'app-btn--selected' : ''}`}
               >
                 {item.step}. {itemTitle}
               </button>
@@ -317,30 +279,10 @@ useEffect(() => {
         </div>
       )}
 
-      <div
-        style={{
-          position: 'fixed',
-          top: '18px',
-          right: '20px',
-          zIndex: 2500,
-          display: 'flex',
-          gap: '8px',
-          pointerEvents: 'auto',
-        }}
-      >
+      <div className="app-top-right-bar">
         <button
           onClick={() => setDebugOrbit(!debugOrbit)}
-          style={{
-            background: debugOrbit ? 'var(--retro-accent)' : 'var(--retro-card-bg)',
-            color: 'var(--retro-text)',
-            border: '2px solid var(--retro-border)',
-            borderLeft: debugOrbit ? '8px solid var(--retro-text)' : '6px solid var(--retro-accent)',
-            padding: '8px 14px',
-            fontSize: '0.9rem',
-            letterSpacing: '2px',
-            cursor: 'pointer',
-            boxShadow: '4px 4px 0px #000',
-          }}
+          className={`app-btn app-btn--orbit ${debugOrbit ? 'app-btn--selected' : ''}`}
         >
           {debugOrbit ? 'ORBIT: ON' : 'ORBIT: OFF'}
         </button>
@@ -348,23 +290,15 @@ useEffect(() => {
         {debugOrbit && (
           <button
             onClick={() => window.dispatchEvent(new Event('debug:log-camera'))}
-            style={{
-              background: 'var(--retro-card-bg)',
-              color: 'var(--retro-text)',
-              border: '2px solid var(--retro-border)',
-              padding: '8px 12px',
-              fontSize: '0.9rem',
-              letterSpacing: '1.5px',
-              cursor: 'pointer',
-              boxShadow: '4px 4px 0px #000',
-            }}
+            className="app-btn app-btn--log"
           >
             LOG POS
           </button>
         )}
       </div>
-      <MiniPlayer isDialogueOpen={isPlaying && activeInteractable === 'about'} />
+
       {settings.crtEnabled && <div className="crt-overlay" />}
+
       <CharacterDialogue
         isOpen={isPlaying && activeInteractable === 'about'}
         onClose={handleResetOverview}
@@ -375,133 +309,40 @@ useEffect(() => {
           }
         }}
       />
-     
-{isPlaying && activeInteractable === 'minigame' && (
-  <>
-    <style>{`
-      .arcade-touch-controls {
-        display: none;
-      }
-      .arcade-desktop-hint {
-        display: block;
-      }
-      @media (hover: none) and (pointer: coarse) {
-        .arcade-touch-controls {
-          display: flex;
-        }
-        .arcade-desktop-hint {
-          display: none;
-        }
-      }
-    `}</style>
 
-    {/* Сенсорное управление */}
-    <div
-      className="arcade-touch-controls"
-      aria-label="Arcade Controls"
-      style={{
-        position: 'fixed',
-        bottom: 'clamp(64px, 10dvh, 96px)',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 2550,
-        alignItems: 'center',
-        gap: '16px',
-        padding: '10px 14px',
-        background: 'var(--retro-card-bg)',
-        borderTop: '2px solid var(--retro-bevel-light)',
-        borderLeft: '2px solid var(--retro-bevel-light)',
-        borderRight: '2px solid var(--retro-bevel-dark)',
-        borderBottom: '2px solid var(--retro-bevel-dark)',
-        boxShadow: '4px 4px 0px #000',
-        pointerEvents: 'auto',
-      }}
-    >
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '42px 42px 42px',
-        gridTemplateRows: '42px 42px 42px',
-        gap: '3px',
-      }}>
-        {[
-          { label: '▲', event: 'up', row: 1, col: 2 },
-          { label: '◀', event: 'left', row: 2, col: 1 },
-          { label: '▼', event: 'down', row: 2, col: 2 },
-          { label: '▶', event: 'right', row: 2, col: 3 },
-        ].map(({ label, event, row, col }) => (
-          <button
-            key={event}
-            type="button"
-            onClick={() => window.dispatchEvent(new Event(`arcade:${event}`))}
-            style={{
-              gridRow: row,
-              gridColumn: col,
-              background: 'var(--retro-surface-raised)',
-              color: 'var(--retro-text)',
-              borderTop: '2px solid var(--retro-bevel-light)',
-              borderLeft: '2px solid var(--retro-bevel-light)',
-              borderRight: '2px solid var(--retro-bevel-dark)',
-              borderBottom: '2px solid var(--retro-bevel-dark)',
-              fontSize: '18px',
-              cursor: 'pointer',
-              touchAction: 'none',
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {isMinigameActive && (
+        <>
+          <div className="arcade-touch-controls" aria-label="Arcade Controls">
+            <div className="arcade-dpad">
+              {DPAD_BUTTONS.map(({ label, event, modifier }) => (
+                <button
+                  key={event}
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event(`arcade:${event}`))}
+                  className={`arcade-dpad-btn ${modifier}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new Event('arcade:fire'))}
-        style={{
-          background: 'var(--retro-title-start)',
-          color: 'var(--retro-indicator-on)',
-          borderTop: '2px solid var(--retro-accent-bright)',
-          borderLeft: '2px solid var(--retro-accent-bright)',
-          borderRight: '2px solid var(--retro-bevel-dark)',
-          borderBottom: '2px solid var(--retro-bevel-dark)',
-          padding: '16px 20px',
-          fontSize: '0.82rem',
-          fontWeight: 'bold',
-          letterSpacing: '1px',
-          cursor: 'pointer',
-          touchAction: 'none',
-        }}
-      >
-        FIRE / OK
-      </button>
-    </div>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('arcade:fire'))}
+              className="arcade-fire-btn"
+            >
+              FIRE / OK
+            </button>
+          </div>
 
-    {/* Подсказка для десктопа */}
-    <div
-      className="arcade-desktop-hint"
-      style={{
-        position: 'fixed',
-        bottom: 'clamp(64px, 10dvh, 96px)',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 2550,
-        padding: '10px 18px',
-        background: 'var(--retro-card-bg)',
-        border: '2px solid var(--retro-bevel-dark)',
-        boxShadow: '4px 4px 0 #000',
-        color: 'var(--retro-text)',
-        fontSize: '12px',
-        fontFamily: 'monospace',
-        whiteSpace: 'nowrap',
-        textAlign: 'center',
-        pointerEvents: 'none',
-      }}
-    >
-      ARROWS / WASD — MOVE &nbsp; | &nbsp; SPACE / ENTER — FIRE
-    </div>
-  </>
-)}
+          <div className="arcade-desktop-hint">
+            ARROWS / WASD — MOVE &nbsp; | &nbsp; SPACE / ENTER — FIRE
+          </div>
+        </>
+      )}
 
       <Canvas
-        style={{ width: '100vw', height: '100vh', background: '#111' }}
+        className="app-canvas"
         dpr={canvasDpr}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >

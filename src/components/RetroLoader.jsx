@@ -1,13 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useProgress } from '@react-three/drei';
+import { useGameStore } from '../store/useGameStore';
 
 const bgImageSrc = new URL('../images/loaderWall.png', import.meta.url).href;
-const DEBUG_MODE = false; 
+const DEBUG_MODE = false;
 
 export function RetroLoader() {
   const { progress: realProgress, active } = useProgress();
   const [displayProgress, setDisplayProgress] = useState(0);
   const [statusText, setStatusText] = useState('LOADING');
+  const setIsSceneLoaded = useGameStore((state) => state.setIsSceneLoaded);
+  const isSceneLoaded = useGameStore((state) => state.isSceneLoaded);
+  const finishedRef = useRef(false);
+
+  const isComplete = DEBUG_MODE
+    ? displayProgress >= 100
+    : (!active && displayProgress >= 99) || displayProgress >= 100;
 
   useEffect(() => {
     const img = new Image();
@@ -40,7 +48,12 @@ export function RetroLoader() {
     return () => clearInterval(interval);
   }, [realProgress, active]);
 
-  const isHidden = DEBUG_MODE ? (displayProgress >= 100) : (!active && displayProgress >= 100);
+  useEffect(() => {
+    if (isComplete && !finishedRef.current) {
+      finishedRef.current = true;
+      setIsSceneLoaded(true);
+    }
+  }, [isComplete, setIsSceneLoaded]);
 
   useEffect(() => {
     if (displayProgress < 30) {
@@ -52,7 +65,7 @@ export function RetroLoader() {
     }
   }, [displayProgress]);
 
-  if (isHidden) return null;
+  if (isComplete || isSceneLoaded) return null;
 
   return (
     <div style={{
@@ -85,7 +98,6 @@ export function RetroLoader() {
         zIndex: 1,
         perspective: '1200px',
       }}>
-        
         {/* 3D-плашка */}
         <div style={{
           position: 'absolute',

@@ -11,6 +11,9 @@ export const DEFAULT_SOUND_VOLUMES = {
 };
 
 export const useGameStore = create((set) => ({
+  isSceneLoaded: false,
+  setIsSceneLoaded: (loaded) => set({ isSceneLoaded: Boolean(loaded) }),
+
   isPlaying: false,
   setIsPlaying: (playing) => set({ isPlaying: playing }),
 
