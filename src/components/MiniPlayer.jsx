@@ -4,10 +4,36 @@ import { useGameStore } from '../store/useGameStore';
 
 const DIALOGUE_DUCK_FACTOR = 0.38;
 
+function useIsMobilePlayer() {
+  const check = () => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    return Boolean(coarse || window.innerWidth < 640);
+  };
+
+  const [isMobile, setIsMobile] = useState(check);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsMobile(check());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  return isMobile;
+}
+
 export function MiniPlayer({ isDialogueOpen = false }) {
   const isPlayingGame = useGameStore((state) => state.isPlaying);
   const masterVolume = useGameStore((state) => state.settings.masterVolume);
   const musicMuted = useGameStore((state) => state.settings.musicMuted);
+
+  const isMobile = useIsMobilePlayer();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const audioRef = useRef(null);
   const userPausedRef = useRef(false);
@@ -154,6 +180,65 @@ export function MiniPlayer({ isDialogueOpen = false }) {
     MUSIC_PLAYLIST.length
   ).padStart(2, '0')}`;
 
+  const audioElement = (
+    <audio
+      ref={audioRef}
+      src={currentTrack.src}
+      onLoadedMetadata={(e) => applyVolume(e.currentTarget)}
+      onCanPlay={(e) => applyVolume(e.currentTarget)}
+      onPlay={(e) => {
+        applyVolume(e.currentTarget);
+        setIsAudioPlaying(true);
+      }}
+      onPause={() => setIsAudioPlaying(false)}
+      onTimeUpdate={handleTimeUpdate}
+      onEnded={handleNext}
+      preload="auto"
+    />
+  );
+
+  if (isMobile && !mobileOpen) {
+    return (
+      <>
+        {audioElement}
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open Audio Player"
+          title="BADGER_AMP.EXE"
+          style={{
+            position: 'fixed',
+            bottom: '14px',
+            right: '14px',
+            zIndex: 10000,
+            width: '44px',
+            height: '44px',
+            background: 'var(--retro-card-bg)',
+            color:
+              isAudioPlaying && !musicMuted
+                ? 'var(--retro-indicator-on)'
+                : 'var(--retro-text)',
+            borderTop: '2px solid var(--retro-bevel-light)',
+            borderLeft: '2px solid var(--retro-bevel-light)',
+            borderRight: '2px solid var(--retro-bevel-dark)',
+            borderBottom: '2px solid var(--retro-bevel-dark)',
+            boxShadow: '4px 4px 0px rgba(0, 0, 0, 0.85)',
+            fontFamily: 'var(--retro-font)',
+            fontSize: '1.1rem',
+            fontWeight: 'bold',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            pointerEvents: 'auto',
+          }}
+        >
+          ♪
+        </button>
+      </>
+    );
+  }
+
   return (
     <div
       role="region"
@@ -177,20 +262,7 @@ export function MiniPlayer({ isDialogueOpen = false }) {
         userSelect: 'none',
       }}
     >
-      <audio
-        ref={audioRef}
-        src={currentTrack.src}
-        onLoadedMetadata={(e) => applyVolume(e.currentTarget)}
-        onCanPlay={(e) => applyVolume(e.currentTarget)}
-        onPlay={(e) => {
-          applyVolume(e.currentTarget);
-          setIsAudioPlaying(true);
-        }}
-        onPause={() => setIsAudioPlaying(false)}
-        onTimeUpdate={handleTimeUpdate}
-        onEnded={handleNext}
-        preload="auto"
-      />
+      {audioElement}
 
       <div
         style={{
@@ -231,18 +303,23 @@ export function MiniPlayer({ isDialogueOpen = false }) {
             BADGER_AMP.EXE
           </span>
         </div>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
           <span style={{ fontSize: '0.68rem', color: 'var(--retro-text-muted)' }}>
             {trackCounter}
           </span>
           <button
             type="button"
-            onClick={() => setMinimized((m) => !m)}
-            title={minimized ? 'Expand' : 'Minimize'}
+            onClick={() => {
+              if (isMobile) {
+                setMobileOpen(false);
+              } else {
+                setMinimized((m) => !m);
+              }
+            }}
+            title={isMobile ? 'Collapse' : minimized ? 'Expand' : 'Minimize'}
             style={darkTitleBtnStyle}
           >
-            {minimized ? '□' : '_'}
+            {isMobile ? '×' : minimized ? '□' : '_'}
           </button>
         </div>
       </div>

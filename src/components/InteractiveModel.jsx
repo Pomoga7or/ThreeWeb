@@ -92,9 +92,6 @@ export function InteractiveModel({ item, onSelect }) {
         if (isArcade && isArcadeMonitorMaterialMesh(child) && arcadeScreenRef.current) {
           const geometry = child.geometry.clone();
 
-          console.log('MONITOR POSITIONS:', Array.from(geometry.attributes.position.array));
-          console.log('MONITOR INDEX:', geometry.index ? Array.from(geometry.index.array) : null);
-
           geometry.setAttribute(
             'uv',
             new THREE.Float32BufferAttribute([

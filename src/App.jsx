@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { MainMenu } from './components/MainMenu';
 import { GameCard } from './components/GameCard';
@@ -28,12 +28,8 @@ const ARCADE_KEY_MAP = {
   D: 'right',
 };
 
-const DPAD_BUTTONS = [
-  { label: '▲', event: 'up', modifier: 'arcade-dpad-btn--up' },
-  { label: '◀', event: 'left', modifier: 'arcade-dpad-btn--left' },
-  { label: '▼', event: 'down', modifier: 'arcade-dpad-btn--down' },
-  { label: '▶', event: 'right', modifier: 'arcade-dpad-btn--right' },
-];
+const SLIDER_MAX_OFFSET = 36;
+const SLIDER_DEADZONE = 0.28;
 
 export function App() {
   const isPlaying = useGameStore((state) => state.isPlaying);
@@ -50,6 +46,13 @@ export function App() {
   const isSceneLoaded = useGameStore((state) => state.isSceneLoaded);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
+
+  const sliderPadRef = useRef(null);
+  const activePointerIdRef = useRef(null);
+  const activeDirsRef = useRef({ up: false, down: false, left: false, right: false });
+  const fireIntervalRef = useRef(null);
 
   const lang = settings.language || 'ru';
   const t = UI_TEXT[lang] || UI_TEXT.ru;
@@ -68,11 +71,13 @@ export function App() {
     if (item.characterAnim) {
       setCharacterAnimation(item.characterAnim);
     }
+    setIsMenuOpen(false);
   };
 
   const handleResetOverview = () => {
     setActiveInteractable(null);
     setCharacterAnimation('Sitting');
+    setIsMenuOpen(false);
   };
 
   const handleBackToAbout = () => {
@@ -88,6 +93,7 @@ export function App() {
     if (aboutItem?.characterAnim) {
       setCharacterAnimation(aboutItem.characterAnim);
     }
+    setIsMenuOpen(false);
   };
 
   const handleStart = () => {
@@ -99,7 +105,7 @@ export function App() {
     setIsSettingsOpen(true);
   };
 
-  const handleExit = () => {
+  const handleExit = useCallback(() => {
     setModalConfig({
       isOpen: true,
       title: t.exitTitle,
@@ -111,7 +117,7 @@ export function App() {
       cancelText: t.no,
       onClose: () => setModalConfig((prev) => ({ ...prev, isOpen: false })),
     });
-  };
+  }, [t.exitTitle, t.exitMessage, t.yes, t.no]);
 
   useEffect(() => {
     soundEngine.syncState({
@@ -124,6 +130,55 @@ export function App() {
 
   const canvasDpr = settings.graphicsQuality === 'low' ? [0.75, 0.75] : [1, 1];
 
+  // Escape: настройки -> модалка -> выход из локации/диалога -> выход из игры
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+
+      if (isSettingsOpen) {
+        setIsSettingsOpen(false);
+        return;
+      }
+
+      if (modalConfig.isOpen) {
+        modalConfig.onClose?.();
+        return;
+      }
+
+      if (isMenuOpen) {
+        setIsMenuOpen(false);
+        return;
+      }
+
+      if (!isPlaying) {
+        handleExit();
+        return;
+      }
+
+      if (activeInteractable) {
+        setActiveInteractable(null);
+        setCharacterAnimation('Sitting');
+        return;
+      }
+
+      handleExit();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isSettingsOpen,
+    modalConfig,
+    isMenuOpen,
+    isPlaying,
+    activeInteractable,
+    setActiveInteractable,
+    setCharacterAnimation,
+    handleExit,
+  ]);
+
+  // Клавиатура для аркады
   useEffect(() => {
     if (!isPlaying || activeInteractable !== 'minigame') return;
 
@@ -193,7 +248,110 @@ export function App() {
     };
   }, [isPlaying, activeInteractable]);
 
-  const showPlayer = PLAYER_ENABLED && isSceneLoaded;
+  const syncSliderDirections = useCallback((nextDirs) => {
+    const prev = activeDirsRef.current;
+    ['up', 'down', 'left', 'right'].forEach((dir) => {
+      if (prev[dir] !== nextDirs[dir]) {
+        window.dispatchEvent(
+          new CustomEvent('arcade:direction', {
+            detail: { direction: dir, pressed: nextDirs[dir] },
+          })
+        );
+      }
+    });
+    activeDirsRef.current = nextDirs;
+  }, []);
+
+  const resetSlider = useCallback(() => {
+    activePointerIdRef.current = null;
+    setKnobOffset({ x: 0, y: 0 });
+    syncSliderDirections({ up: false, down: false, left: false, right: false });
+  }, [syncSliderDirections]);
+
+  const stopAutoFire = useCallback(() => {
+    if (fireIntervalRef.current) {
+      clearInterval(fireIntervalRef.current);
+      fireIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying || activeInteractable !== 'minigame') {
+      resetSlider();
+      stopAutoFire();
+    }
+  }, [isPlaying, activeInteractable, resetSlider, stopAutoFire]);
+
+  useEffect(() => {
+    return () => {
+      resetSlider();
+      stopAutoFire();
+    };
+  }, [resetSlider, stopAutoFire]);
+
+  const updateSliderFromClientPos = useCallback(
+    (clientX, clientY) => {
+      const pad = sliderPadRef.current;
+      if (!pad) return;
+
+      const rect = pad.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+
+      let dx = clientX - centerX;
+      let dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > SLIDER_MAX_OFFSET) {
+        const scale = SLIDER_MAX_OFFSET / dist;
+        dx *= scale;
+        dy *= scale;
+      }
+
+      setKnobOffset({ x: dx, y: dy });
+
+      const normX = dx / SLIDER_MAX_OFFSET;
+      const normY = dy / SLIDER_MAX_OFFSET;
+
+      syncSliderDirections({
+        left: normX < -SLIDER_DEADZONE,
+        right: normX > SLIDER_DEADZONE,
+        up: normY < -SLIDER_DEADZONE,
+        down: normY > SLIDER_DEADZONE,
+      });
+    },
+    [syncSliderDirections]
+  );
+
+  const handleSliderPointerDown = (e) => {
+    e.preventDefault();
+    activePointerIdRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    updateSliderFromClientPos(e.clientX, e.clientY);
+  };
+
+  const handleSliderPointerMove = (e) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    updateSliderFromClientPos(e.clientX, e.clientY);
+  };
+
+  const handleSliderPointerUp = (e) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    resetSlider();
+  };
+
+  const handleFirePointerDown = (e) => {
+    e.preventDefault();
+    window.dispatchEvent(new Event('arcade:fire'));
+    stopAutoFire();
+    fireIntervalRef.current = setInterval(() => {
+      window.dispatchEvent(new Event('arcade:fire'));
+    }, 190);
+  };
+
+  const showPlayer = isSceneLoaded;
   const isMinigameActive = isPlaying && activeInteractable === 'minigame';
 
   return (
@@ -207,14 +365,6 @@ export function App() {
         >
           {t.settings}
         </button>
-
-        {isPlaying && (
-          <div className="app-anim-controls">
-            <button onClick={() => setCharacterAnimation('idle')}>Idle</button>
-            <button onClick={() => setCharacterAnimation('Sitting')}>Sitting</button>
-            <button onClick={() => setCharacterAnimation('SittingDisapproval')}>Disapproval</button>
-          </div>
-        )}
       </div>
 
       {!isPlaying && (
@@ -244,56 +394,128 @@ export function App() {
         cancelText={modalConfig.cancelText}
       />
 
-      {isPlaying && (
-        <div className="app-bottom-nav">
-          {activeInteractable && (
-            <button
-              type="button"
-              onClick={handleBackToAbout}
-              className="app-btn app-btn--compact"
-            >
-              {lang === 'en' ? 'BACK' : 'НАЗАД'}
-            </button>
-          )}
-
-          <button
-            onClick={handleResetOverview}
-            className={`app-btn app-btn--overview ${!activeInteractable ? 'app-btn--active' : ''}`}
-          >
-            {t.overview}
-          </button>
-
-          {INTERACTABLES.map((item) => {
-            const isSelected = activeInteractable === item.id;
-            const itemTitle = item.title?.[lang] || item.title?.ru || item.title;
-            return (
-              <button
-                key={item.id}
-                onClick={() => handleSelectInteractable(item)}
-                className={`app-btn ${isSelected ? 'app-btn--selected' : ''}`}
-              >
-                {item.step}. {itemTitle}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       <div className="app-top-right-bar">
         <button
-          onClick={() => setDebugOrbit(!debugOrbit)}
-          className={`app-btn app-btn--orbit ${debugOrbit ? 'app-btn--selected' : ''}`}
+          type="button"
+          onClick={() => setIsMenuOpen((prev) => !prev)}
+          className={`app-btn app-btn--orbit ${isMenuOpen ? 'app-btn--selected' : ''}`}
         >
-          {debugOrbit ? 'ORBIT: ON' : 'ORBIT: OFF'}
+          {isMenuOpen ? 'CLOSE' : 'MENU'}
         </button>
 
-        {debugOrbit && (
-          <button
-            onClick={() => window.dispatchEvent(new Event('debug:log-camera'))}
-            className="app-btn app-btn--log"
-          >
-            LOG POS
-          </button>
+        {isMenuOpen && (
+          <div className="app-menu-dropdown">
+            {isPlaying && (
+              <>
+                <div className="app-menu-section">
+                  <div className="app-menu-label">
+                    {lang === 'en' ? 'LOCATIONS' : 'ЛОКАЦИИ'}
+                  </div>
+                  <div className="app-menu-row">
+                    {activeInteractable && (
+                      <button
+                        type="button"
+                        onClick={handleBackToAbout}
+                        className="app-btn app-btn--compact"
+                      >
+                        {lang === 'en' ? 'BACK' : 'НАЗАД'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleResetOverview}
+                      className={`app-btn app-btn--overview ${!activeInteractable ? 'app-btn--active' : ''}`}
+                    >
+                      {t.overview}
+                    </button>
+                  </div>
+
+                  {INTERACTABLES.map((item) => {
+                    const isSelected = activeInteractable === item.id;
+                    const itemTitle = item.title?.[lang] || item.title?.ru || item.title;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectInteractable(item)}
+                        className={`app-btn app-btn--compact ${isSelected ? 'app-btn--selected' : ''}`}
+                      >
+                        {item.step}. {itemTitle}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="app-menu-divider" />
+
+                <div className="app-menu-section">
+                  <div className="app-menu-label">ANIM</div>
+                  <div className="app-menu-row">
+                    <button
+                      type="button"
+                      className="app-btn app-btn--compact"
+                      onClick={() => setCharacterAnimation('idle')}
+                    >
+                      Idle
+                    </button>
+                    <button
+                      type="button"
+                      className="app-btn app-btn--compact"
+                      onClick={() => setCharacterAnimation('Sitting')}
+                    >
+                      Sitting
+                    </button>
+                    <button
+                      type="button"
+                      className="app-btn app-btn--compact"
+                      onClick={() => setCharacterAnimation('SittingDisapproval')}
+                    >
+                      Disapproval
+                    </button>
+                  </div>
+                </div>
+
+                <div className="app-menu-divider" />
+              </>
+            )}
+
+            <div className="app-menu-section">
+              <div className="app-menu-label">DEBUG</div>
+              <div className="app-menu-row">
+                <button
+                  type="button"
+                  onClick={() => setDebugOrbit(!debugOrbit)}
+                  className={`app-btn app-btn--orbit ${debugOrbit ? 'app-btn--selected' : ''}`}
+                >
+                  {debugOrbit ? 'ORBIT: ON' : 'ORBIT: OFF'}
+                </button>
+
+                {debugOrbit && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('debug:log-camera'))}
+                    className="app-btn app-btn--log"
+                  >
+                    LOG POS
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="app-menu-divider" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsMenuOpen(false);
+                handleExit();
+              }}
+              className="app-btn app-btn--compact"
+            >
+              {lang === 'en' ? 'EXIT' : 'ВЫХОД'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -313,22 +535,31 @@ export function App() {
       {isMinigameActive && (
         <>
           <div className="arcade-touch-controls" aria-label="Arcade Controls">
-            <div className="arcade-dpad">
-              {DPAD_BUTTONS.map(({ label, event, modifier }) => (
-                <button
-                  key={event}
-                  type="button"
-                  onClick={() => window.dispatchEvent(new Event(`arcade:${event}`))}
-                  className={`arcade-dpad-btn ${modifier}`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div
+              ref={sliderPadRef}
+              className="arcade-slider-pad"
+              onPointerDown={handleSliderPointerDown}
+              onPointerMove={handleSliderPointerMove}
+              onPointerUp={handleSliderPointerUp}
+              onPointerCancel={resetSlider}
+              onLostPointerCapture={resetSlider}
+            >
+              <div className="arcade-slider-crosshair-h" />
+              <div className="arcade-slider-crosshair-v" />
+              <div
+                className="arcade-slider-knob"
+                style={{
+                  transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+                }}
+              />
             </div>
 
             <button
               type="button"
-              onClick={() => window.dispatchEvent(new Event('arcade:fire'))}
+              onPointerDown={handleFirePointerDown}
+              onPointerUp={stopAutoFire}
+              onPointerCancel={stopAutoFire}
+              onPointerLeave={stopAutoFire}
               className="arcade-fire-btn"
             >
               FIRE / OK
@@ -336,7 +567,7 @@ export function App() {
           </div>
 
           <div className="arcade-desktop-hint">
-            ARROWS / WASD — MOVE &nbsp; | &nbsp; SPACE / ENTER — FIRE
+            ARROWS / WASD — MOVE &nbsp; | &nbsp; SPACE / ENTER — FIRE &nbsp; | &nbsp; ESC — BACK
           </div>
         </>
       )}
