@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export const DEFAULT_SOUND_VOLUMES = {
+export const DEFAULT_SOUND_VOLUMES = Object.freeze({
   yardAmbience: 0.85,
   fireCrackle: 0.9,
   voiceMumble: 1.25,
@@ -8,22 +8,37 @@ export const DEFAULT_SOUND_VOLUMES = {
   tvHum: 1.0,
   phoneTone: 1.0,
   arcadeBlip: 1.0,
-};
+});
+
+const clampVolume = (value) => Math.min(2, Math.max(0, Number(value) || 0));
 
 export const useGameStore = create((set) => ({
   isSceneLoaded: false,
-  setIsSceneLoaded: (loaded) => set({ isSceneLoaded: Boolean(loaded) }),
+  setIsSceneLoaded: (loaded) =>
+    set((state) => {
+      const next = Boolean(loaded);
+      return state.isSceneLoaded === next ? state : { isSceneLoaded: next };
+    }),
 
   isPlaying: false,
-  setIsPlaying: (playing) => set({ isPlaying: playing }),
+  setIsPlaying: (playing) =>
+    set((state) => {
+      const next = Boolean(playing);
+      return state.isPlaying === next ? state : { isPlaying: next };
+    }),
 
   characterAnimation: 'idle',
-  setCharacterAnimation: (anim) => set({ characterAnimation: anim }),
+  setCharacterAnimation: (anim) =>
+    set((state) =>
+      state.characterAnimation === anim ? state : { characterAnimation: anim }
+    ),
 
   activeInteractable: null,
   setActiveInteractable: (id) =>
     set((state) => {
       const prevId = state.activeInteractable;
+      if (prevId === id) return state;
+
       const nextVisited =
         id && !state.visitedLocations.includes(id)
           ? [...state.visitedLocations, id]
@@ -51,13 +66,23 @@ export const useGameStore = create((set) => ({
 
   visitedLocations: [],
   lastVisitedLocation: null,
-  clearLastVisitedLocation: () => set({ lastVisitedLocation: null }),
+  clearLastVisitedLocation: () =>
+    set((state) =>
+      state.lastVisitedLocation === null ? state : { lastVisitedLocation: null }
+    ),
 
   cameraTarget: 'Character',
-  setCameraTarget: (target) => set({ cameraTarget: target }),
+  setCameraTarget: (target) =>
+    set((state) =>
+      state.cameraTarget === target ? state : { cameraTarget: target }
+    ),
 
   debugOrbit: false,
-  setDebugOrbit: (enabled) => set({ debugOrbit: enabled }),
+  setDebugOrbit: (enabled) =>
+    set((state) => {
+      const next = Boolean(enabled);
+      return state.debugOrbit === next ? state : { debugOrbit: next };
+    }),
 
   settings: {
     language: 'ru',
@@ -69,25 +94,35 @@ export const useGameStore = create((set) => ({
   },
 
   updateSettings: (newSettings) =>
-    set((state) => ({
-      settings: {
-        ...state.settings,
-        ...newSettings,
-        soundVolumes: {
-          ...state.settings.soundVolumes,
-          ...(newSettings.soundVolumes || {}),
+    set((state) => {
+      if (!newSettings || typeof newSettings !== 'object') return state;
+
+      const nextSoundVolumes = newSettings.soundVolumes
+        ? { ...state.settings.soundVolumes, ...newSettings.soundVolumes }
+        : state.settings.soundVolumes;
+
+      return {
+        settings: {
+          ...state.settings,
+          ...newSettings,
+          soundVolumes: nextSoundVolumes,
         },
-      },
-    })),
+      };
+    }),
 
   updateSoundVolume: (soundKey, value) =>
-    set((state) => ({
-      settings: {
-        ...state.settings,
-        soundVolumes: {
-          ...state.settings.soundVolumes,
-          [soundKey]: Math.min(2, Math.max(0, Number(value) || 0)),
+    set((state) => {
+      const clamped = clampVolume(value);
+      if (state.settings.soundVolumes[soundKey] === clamped) return state;
+
+      return {
+        settings: {
+          ...state.settings,
+          soundVolumes: {
+            ...state.settings.soundVolumes,
+            [soundKey]: clamped,
+          },
         },
-      },
-    })),
+      };
+    }),
 }));

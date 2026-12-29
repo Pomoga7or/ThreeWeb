@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { MainMenu } from './components/MainMenu';
 import { GameCard } from './components/GameCard';
@@ -9,7 +9,6 @@ import { useGameStore } from './store/useGameStore';
 import { INTERACTABLES, UI_TEXT } from './data/interactables';
 import { CharacterDialogue } from './components/CharacterDialogue';
 import { MiniPlayer } from './components/MiniPlayer';
-import { PLAYER_ENABLED } from './data/soundConfig';
 import { soundEngine } from './utils/soundEngine';
 import './App.css';
 
@@ -30,6 +29,7 @@ const ARCADE_KEY_MAP = {
 
 const SLIDER_MAX_OFFSET = 36;
 const SLIDER_DEADZONE = 0.28;
+const CANVAS_GL_CONFIG = { antialias: true, powerPreference: 'high-performance' };
 
 export function App() {
   const isPlaying = useGameStore((state) => state.isPlaying);
@@ -47,9 +47,9 @@ export function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
 
   const sliderPadRef = useRef(null);
+  const knobRef = useRef(null);
   const activePointerIdRef = useRef(null);
   const activeDirsRef = useRef({ up: false, down: false, left: false, right: false });
   const fireIntervalRef = useRef(null);
@@ -64,23 +64,31 @@ export function App() {
     onConfirm: null,
     confirmText: 'OK',
     cancelText: null,
+    onClose: null,
   });
 
-  const handleSelectInteractable = (item) => {
-    setActiveInteractable(item.id);
-    if (item.characterAnim) {
-      setCharacterAnimation(item.characterAnim);
-    }
-    setIsMenuOpen(false);
-  };
+  const closeModal = useCallback(() => {
+    setModalConfig((prev) => ({ ...prev, isOpen: false }));
+  }, []);
 
-  const handleResetOverview = () => {
+  const handleSelectInteractable = useCallback(
+    (item) => {
+      setActiveInteractable(item.id);
+      if (item.characterAnim) {
+        setCharacterAnimation(item.characterAnim);
+      }
+      setIsMenuOpen(false);
+    },
+    [setActiveInteractable, setCharacterAnimation]
+  );
+
+  const handleResetOverview = useCallback(() => {
     setActiveInteractable(null);
     setCharacterAnimation('Sitting');
     setIsMenuOpen(false);
-  };
+  }, [setActiveInteractable, setCharacterAnimation]);
 
-  const handleBackToAbout = () => {
+  const handleBackToAbout = useCallback(() => {
     if (!activeInteractable) return;
 
     if (activeInteractable === 'about') {
@@ -94,16 +102,16 @@ export function App() {
       setCharacterAnimation(aboutItem.characterAnim);
     }
     setIsMenuOpen(false);
-  };
+  }, [activeInteractable, handleResetOverview, setActiveInteractable, setCharacterAnimation]);
 
-  const handleStart = () => {
+  const handleStart = useCallback(() => {
     setIsPlaying(true);
     setCharacterAnimation('Sitting');
-  };
+  }, [setIsPlaying, setCharacterAnimation]);
 
-  const handleSettings = () => {
+  const handleSettings = useCallback(() => {
     setIsSettingsOpen(true);
-  };
+  }, []);
 
   const handleExit = useCallback(() => {
     setModalConfig({
@@ -115,22 +123,27 @@ export function App() {
       },
       confirmText: t.yes,
       cancelText: t.no,
-      onClose: () => setModalConfig((prev) => ({ ...prev, isOpen: false })),
+      onClose: closeModal,
     });
-  }, [t.exitTitle, t.exitMessage, t.yes, t.no]);
+  }, [t.exitTitle, t.exitMessage, t.yes, t.no, closeModal]);
+
+  const isDialogueOpen = isPlaying && activeInteractable === 'about';
+  const isMinigameActive = isPlaying && activeInteractable === 'minigame';
+  const canvasDpr = useMemo(
+    () => (settings.graphicsQuality === 'low' ? [0.75, 0.75] : [1, 1]),
+    [settings.graphicsQuality]
+  );
 
   useEffect(() => {
     soundEngine.syncState({
       isPlaying,
       masterVolume: settings.masterVolume,
       musicMuted: settings.musicMuted,
-      isDialogueOpen: isPlaying && activeInteractable === 'about',
+      isDialogueOpen,
     });
-  }, [isPlaying, settings.masterVolume, settings.musicMuted, activeInteractable]);
+  }, [isPlaying, settings.masterVolume, settings.musicMuted, isDialogueOpen]);
 
-  const canvasDpr = settings.graphicsQuality === 'low' ? [0.75, 0.75] : [1, 1];
-
-  // Escape: настройки -> модалка -> выход из локации/диалога -> выход из игры
+  // Escape: настройки -> модалка -> меню -> выход из локации/диалога -> выход из игры
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
@@ -180,7 +193,7 @@ export function App() {
 
   // Клавиатура для аркады
   useEffect(() => {
-    if (!isPlaying || activeInteractable !== 'minigame') return;
+    if (!isMinigameActive) return;
 
     const pressedKeys = new Set();
 
@@ -198,7 +211,6 @@ export function App() {
             })
           );
         }
-
         return;
       }
 
@@ -225,14 +237,12 @@ export function App() {
     const releaseAllKeys = () => {
       pressedKeys.forEach((key) => {
         const direction = ARCADE_KEY_MAP[key];
-
         window.dispatchEvent(
           new CustomEvent('arcade:direction', {
             detail: { direction, pressed: false },
           })
         );
       });
-
       pressedKeys.clear();
     };
 
@@ -246,7 +256,7 @@ export function App() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', releaseAllKeys);
     };
-  }, [isPlaying, activeInteractable]);
+  }, [isMinigameActive]);
 
   const syncSliderDirections = useCallback((nextDirs) => {
     const prev = activeDirsRef.current;
@@ -264,7 +274,9 @@ export function App() {
 
   const resetSlider = useCallback(() => {
     activePointerIdRef.current = null;
-    setKnobOffset({ x: 0, y: 0 });
+    if (knobRef.current) {
+      knobRef.current.style.transform = 'translate(0px, 0px)';
+    }
     syncSliderDirections({ up: false, down: false, left: false, right: false });
   }, [syncSliderDirections]);
 
@@ -276,11 +288,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!isPlaying || activeInteractable !== 'minigame') {
+    if (!isMinigameActive) {
       resetSlider();
       stopAutoFire();
     }
-  }, [isPlaying, activeInteractable, resetSlider, stopAutoFire]);
+  }, [isMinigameActive, resetSlider, stopAutoFire]);
 
   useEffect(() => {
     return () => {
@@ -308,7 +320,9 @@ export function App() {
         dy *= scale;
       }
 
-      setKnobOffset({ x: dx, y: dy });
+      if (knobRef.current) {
+        knobRef.current.style.transform = `translate(${dx}px, ${dy}px)`;
+      }
 
       const normX = dx / SLIDER_MAX_OFFSET;
       const normY = dy / SLIDER_MAX_OFFSET;
@@ -351,11 +365,11 @@ export function App() {
     }, 190);
   };
 
-  const showPlayer = isSceneLoaded;
-  const isMinigameActive = isPlaying && activeInteractable === 'minigame';
-
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${isMinigameActive ? 'app-shell--arcade' : ''}`}
+      data-cursor-mode={isPlaying ? 'game' : 'menu'}
+    >
       <RetroLoader />
 
       <div className="app-top-left-bar">
@@ -375,9 +389,7 @@ export function App() {
         />
       )}
 
-      {showPlayer && (
-        <MiniPlayer isDialogueOpen={isPlaying && activeInteractable === 'about'} />
-      )}
+      {isSceneLoaded && <MiniPlayer isDialogueOpen={isDialogueOpen} />}
 
       <SettingsModal
         isOpen={isSettingsOpen}
@@ -522,7 +534,7 @@ export function App() {
       {settings.crtEnabled && <div className="crt-overlay" />}
 
       <CharacterDialogue
-        isOpen={isPlaying && activeInteractable === 'about'}
+        isOpen={isDialogueOpen}
         onClose={handleResetOverview}
         onSelectLocation={(targetId) => {
           const found = INTERACTABLES.find((entry) => entry.id === targetId);
@@ -547,10 +559,9 @@ export function App() {
               <div className="arcade-slider-crosshair-h" />
               <div className="arcade-slider-crosshair-v" />
               <div
+                ref={knobRef}
                 className="arcade-slider-knob"
-                style={{
-                  transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
-                }}
+                style={{ transform: 'translate(0px, 0px)' }}
               />
             </div>
 
@@ -575,7 +586,7 @@ export function App() {
       <Canvas
         className="app-canvas"
         dpr={canvasDpr}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={CANVAS_GL_CONFIG}
       >
         <Scene />
       </Canvas>
